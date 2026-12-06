@@ -68,6 +68,7 @@ namespace VRoidAssetUtils
 	/**
 	 * Builds a skeletal mesh (LOD0) containing only the given material slots.
 	 * Merges the bones into Skeleton (which may be empty: it is then initialised from this mesh).
+	 * Several pieces (groups) of the same model share that model's skeleton.
 	 */
 	bool BuildSkeletalMesh(USkeletalMesh* Mesh, const FVRoidImportBuild& Build, const TArray<int32>& SlotIndices,
 		const TArray<UMaterialInterface*>& SlotMaterials, USkeleton* Skeleton, bool bImportMorphTargets, FString& OutError);
@@ -75,14 +76,17 @@ namespace VRoidAssetUtils
 	/** Converts the VRM colliders into kinematic sphere / capsule bodies. Returns null if the model has no colliders. */
 	UPhysicsAsset* CreatePhysicsAsset(const FString& PackagePath, const FString& AssetName, const FVRoidImportBuild& Build, USkeletalMesh* PreviewMesh);
 
-	/** Creates the shared base skeleton from the bone hierarchy of the first imported model. */
-	USkeleton* CreateBaseSkeleton(const FString& PackagePath, const FVRoidImportBuild& Build);
+	/**
+	 * Returns the skeleton for a model: an existing, compatible skeleton named BaseName (reimport) or a new one.
+	 * If an incompatible asset already uses that name, BaseName_2, BaseName_3... is used instead.
+	 */
+	USkeleton* FindOrCreateModelSkeleton(const FString& PackagePath, const FString& BaseName, const FVRoidImportBuild& Build);
 
-	/** Sets the translation retargeting modes so animations only drive rotations (root: Animation, hips: AnimationScaled). */
-	void ConfigureRetargeting(USkeleton* Skeleton, int32 FirstBoneToConfigure, FName RootBone, FName HipsBone);
-
-	/** Creates (or loads) "ABP_VRoid_PostProcess": Input Pose -> VRoid Post Process -> Output Pose. */
-	UAnimBlueprint* GetOrCreatePostProcessAnimBlueprint(const FString& PackagePath, USkeleton* Skeleton);
+	/**
+	 * Creates (or loads) a post-process Anim Blueprint for Skeleton:
+	 * Input Pose -> [VRoid Retarget From Base] -> VRoid Spring Bones -> Output Pose.
+	 */
+	UAnimBlueprint* GetOrCreatePostProcessAnimBlueprint(const FString& PackagePath, const FString& Name, USkeleton* Skeleton, bool bRetargetFromBase);
 
 	/** Saves the packages of the given assets to disk. */
 	void SaveAssets(const TArray<UObject*>& Assets);

@@ -19,9 +19,9 @@ public:
 	FVRoidImportBuild Build;
 	TArray<FVRoidDecodedImage> Images;
 
-	/** Folder of the base assets and whether the base was established by this import. */
+	/** Folder of the base assets and whether this import establishes the base (first import). */
 	FString BaseFolder;
-	bool bBaseCreatedByThisImport = false;
+	bool bEstablishesBase = false;
 	FString BaseSkeletonPath;
 
 	UMaterialInterface* BaseToon = nullptr;

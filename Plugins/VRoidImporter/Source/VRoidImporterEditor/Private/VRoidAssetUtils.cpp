@@ -1,7 +1,8 @@
 #include "VRoidAssetUtils.h"
 #include "VRoidImportBuild.h"
 #include "VRoidImporterLog.h"
-#include "AnimGraphNode_VRoidPostProcess.h"
+#include "AnimGraphNode_VRoidRetargetFromBase.h"
+#include "AnimGraphNode_VRoidSpringBones.h"
 
 #include "AssetRegistryModule.h"
 #include "ObjectTools.h"
@@ -583,7 +584,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Mesh->InitMorphTargets();
 	}
 
-	// Attach to the shared skeleton (adds model specific bones such as hair / skirt bones)
+	// Attach to the model's own skeleton (initialised from the first mesh; split parts add nothing new)
 	if (!Skeleton->MergeAllBonesToBoneTree(Mesh))
 	{
 		OutError = FString::Printf(TEXT("The bone hierarchy of '%s' is not compatible with skeleton '%s'."), *Mesh->GetName(), *Skeleton->GetName());
@@ -676,66 +677,83 @@ UPhysicsAsset* VRoidAssetUtils::CreatePhysicsAsset(const FString& PackagePath, c
 	return PhysicsAsset;
 }
 
-USkeleton* VRoidAssetUtils::CreateBaseSkeleton(const FString& PackagePath, const FVRoidImportBuild& Build)
+namespace
 {
-	bool bCreated = false;
-	USkeleton* Skeleton = FindOrCreateAsset<USkeleton>(PackagePath, TEXT("SKEL_VRoid_Base"), bCreated);
-	if (!Skeleton)
+	/** Every bone of the model that already exists in the skeleton must have the same parent there. */
+	bool IsSkeletonCompatible(const USkeleton* Skeleton, const FReferenceSkeleton& ModelRef)
 	{
-		return nullptr;
+		const FReferenceSkeleton& SkelRef = Skeleton->GetReferenceSkeleton();
+		if (SkelRef.GetRawBoneNum() == 0)
+		{
+			return true;
+		}
+		if (ModelRef.GetRawBoneNum() == 0 || SkelRef.GetBoneName(0) != ModelRef.GetBoneName(0))
+		{
+			return false;
+		}
+		for (int32 i = 1; i < ModelRef.GetRawBoneNum(); ++i)
+		{
+			const int32 SkelIndex = SkelRef.FindBoneIndex(ModelRef.GetBoneName(i));
+			if (SkelIndex == INDEX_NONE)
+			{
+				continue;
+			}
+			const int32 SkelParent = SkelRef.GetParentIndex(SkelIndex);
+			const int32 ModelParent = ModelRef.GetParentIndex(i);
+			if (SkelParent == INDEX_NONE || ModelParent == INDEX_NONE || SkelRef.GetBoneName(SkelParent) != ModelRef.GetBoneName(ModelParent))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
-	if (Skeleton->GetReferenceSkeleton().GetRawBoneNum() == 0)
+}
+
+USkeleton* VRoidAssetUtils::FindOrCreateModelSkeleton(const FString& PackagePath, const FString& BaseName, const FVRoidImportBuild& Build)
+{
+	for (int32 Attempt = 0; Attempt < 100; ++Attempt)
 	{
-		// Initialise the bone tree from a bone-only temporary mesh
-		USkeletalMesh* BoneSource = NewObject<USkeletalMesh>(GetTransientPackage(), NAME_None, RF_Transient);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		BoneSource->RefSkeleton = Build.RefSkeleton;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		if (!Skeleton->MergeAllBonesToBoneTree(BoneSource))
+		const FString Name = Attempt == 0 ? BaseName : FString::Printf(TEXT("%s_%d"), *BaseName, Attempt + 1);
+		const FString ObjectPath = PackagePath / Name + TEXT(".") + Name;
+
+		// Never touch an unrelated asset of another class with that name.
+		if (UObject* Existing = LoadObject<UObject>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			USkeleton* ExistingSkeleton = Cast<USkeleton>(Existing);
+			if (ExistingSkeleton && IsSkeletonCompatible(ExistingSkeleton, Build.RefSkeleton))
+			{
+				return ExistingSkeleton; // reimport: keep the skeleton and everything made for it
+			}
+			continue;
+		}
+
+		bool bCreated = false;
+		USkeleton* Skeleton = FindOrCreateAsset<USkeleton>(PackagePath, Name, bCreated);
+		if (!Skeleton)
 		{
 			return nullptr;
 		}
-		ConfigureRetargeting(Skeleton, 0, Build.RootBoneName, Build.HipsBoneName);
+		Skeleton->MarkPackageDirty();
+		if (bCreated)
+		{
+			FAssetRegistryModule::AssetCreated(Skeleton);
+		}
+		return Skeleton;
 	}
-	Skeleton->MarkPackageDirty();
-	if (bCreated)
-	{
-		FAssetRegistryModule::AssetCreated(Skeleton);
-	}
-	return Skeleton;
+	return nullptr;
 }
 
-void VRoidAssetUtils::ConfigureRetargeting(USkeleton* Skeleton, int32 FirstBoneToConfigure, FName RootBone, FName HipsBone)
+UAnimBlueprint* VRoidAssetUtils::GetOrCreatePostProcessAnimBlueprint(const FString& PackagePath, const FString& Name, USkeleton* Skeleton, bool bRetargetFromBase)
 {
-	if (!Skeleton)
-	{
-		return;
-	}
-	const FReferenceSkeleton& Ref = Skeleton->GetReferenceSkeleton();
-	for (int32 i = FMath::Max(0, FirstBoneToConfigure); i < Ref.GetRawBoneNum(); ++i)
-	{
-		const FName Name = Ref.GetBoneName(i);
-		EBoneTranslationRetargetingMode::Type Mode = EBoneTranslationRetargetingMode::Skeleton;
-		if (i == 0 || Name == RootBone)
-		{
-			Mode = EBoneTranslationRetargetingMode::Animation;
-		}
-		else if (!HipsBone.IsNone() && Name == HipsBone)
-		{
-			Mode = EBoneTranslationRetargetingMode::AnimationScaled;
-		}
-		Skeleton->SetBoneTranslationRetargetingMode(i, Mode, false);
-	}
-	Skeleton->MarkPackageDirty();
-}
-
-UAnimBlueprint* VRoidAssetUtils::GetOrCreatePostProcessAnimBlueprint(const FString& PackagePath, USkeleton* Skeleton)
-{
-	const FString Name = TEXT("ABP_VRoid_PostProcess");
 	const FString PackageName = PackagePath / Name;
 	if (UAnimBlueprint* Existing = LoadObject<UAnimBlueprint>(nullptr, *(PackageName + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet))
 	{
-		return Existing;
+		if (Existing->TargetSkeleton == Skeleton)
+		{
+			return Existing; // keep user edits on reimport
+		}
+		UE_LOG(LogVRoidImporter, Warning, TEXT("%s exists but targets another skeleton; it is left untouched."), *Name);
+		return nullptr;
 	}
 	if (!Skeleton)
 	{
@@ -771,34 +789,53 @@ UAnimBlueprint* VRoidAssetUtils::GetOrCreatePostProcessAnimBlueprint(const FStri
 		TArray<UAnimGraphNode_Root*> Roots;
 		AnimGraph->GetNodesOfClass(Roots);
 
-		FGraphNodeCreator<UAnimGraphNode_LinkedInputPose> InputCreator(*AnimGraph);
-		UAnimGraphNode_LinkedInputPose* InputNode = InputCreator.CreateNode(false);
-		InputNode->NodePosX = -700;
-		InputNode->NodePosY = 0;
-		InputCreator.Finalize();
+		// Input Pose -> [VRoid Retarget From Base] -> VRoid Spring Bones -> Output Pose
+		TArray<UEdGraphNode*> Chain;
+		{
+			FGraphNodeCreator<UAnimGraphNode_LinkedInputPose> Creator(*AnimGraph);
+			UAnimGraphNode_LinkedInputPose* Node = Creator.CreateNode(false);
+			Creator.Finalize();
+			Chain.Add(Node);
+		}
+		if (bRetargetFromBase)
+		{
+			FGraphNodeCreator<UAnimGraphNode_VRoidRetargetFromBase> Creator(*AnimGraph);
+			UAnimGraphNode_VRoidRetargetFromBase* Node = Creator.CreateNode(false);
+			Creator.Finalize();
+			Chain.Add(Node);
+		}
+		{
+			FGraphNodeCreator<UAnimGraphNode_VRoidSpringBones> Creator(*AnimGraph);
+			UAnimGraphNode_VRoidSpringBones* Node = Creator.CreateNode(false);
+			Creator.Finalize();
+			Chain.Add(Node);
+		}
+		if (Roots.Num() > 0)
+		{
+			Chain.Add(Roots[0]);
+		}
 
-		FGraphNodeCreator<UAnimGraphNode_VRoidPostProcess> PostCreator(*AnimGraph);
-		UAnimGraphNode_VRoidPostProcess* PostNode = PostCreator.CreateNode(false);
-		PostNode->NodePosX = -350;
-		PostNode->NodePosY = 0;
-		PostCreator.Finalize();
+		const int32 Step = 350;
+		const int32 RootX = Roots.Num() > 0 ? Roots[0]->NodePosX : 0;
+		const int32 RootY = Roots.Num() > 0 ? Roots[0]->NodePosY : 0;
+		const int32 NumCreated = Chain.Num() - (Roots.Num() > 0 ? 1 : 0);
+		for (int32 i = 0; i < NumCreated; ++i)
+		{
+			Chain[i]->NodePosX = RootX - Step * (NumCreated - i);
+			Chain[i]->NodePosY = RootY;
+		}
 
 		const UEdGraphSchema* Schema = AnimGraph->GetSchema();
-		UEdGraphPin* InputOut = FindPosePin(InputNode, EGPD_Output);
-		UEdGraphPin* PostIn = FindPosePin(PostNode, EGPD_Input);
-		UEdGraphPin* PostOut = FindPosePin(PostNode, EGPD_Output);
-		UEdGraphPin* RootIn = Roots.Num() > 0 ? FindPosePin(Roots[0], EGPD_Input) : nullptr;
-		if (Schema && InputOut && PostIn)
+		bool bWired = Schema && Roots.Num() > 0;
+		for (int32 i = 0; i + 1 < Chain.Num() && Schema; ++i)
 		{
-			Schema->TryCreateConnection(InputOut, PostIn);
+			UEdGraphPin* Out = FindPosePin(Chain[i], EGPD_Output);
+			UEdGraphPin* In = FindPosePin(Chain[i + 1], EGPD_Input);
+			bWired &= Out && In && Schema->TryCreateConnection(Out, In);
 		}
-		if (Schema && PostOut && RootIn)
+		if (!bWired)
 		{
-			Schema->TryCreateConnection(PostOut, RootIn);
-		}
-		if (!InputOut || !PostIn || !PostOut || !RootIn)
-		{
-			UE_LOG(LogVRoidImporter, Warning, TEXT("Could not wire every pin of %s; open it and connect Input Pose -> VRoid Post Process -> Output Pose."), *Name);
+			UE_LOG(LogVRoidImporter, Warning, TEXT("Could not wire every pin of %s; open it and connect Input Pose -> VRoid nodes -> Output Pose."), *Name);
 		}
 	}
 

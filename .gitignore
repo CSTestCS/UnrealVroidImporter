@@ -8,3 +8,4 @@ DerivedDataCache/
 *.sdf
 *.suo
 .vs/
+Build/

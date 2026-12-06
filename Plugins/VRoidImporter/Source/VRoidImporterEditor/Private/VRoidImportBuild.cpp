@@ -50,15 +50,6 @@ namespace
 		}
 		return Order;
 	}
-
-	bool IsAncestor(const TArray<FVRoidBoneDef>& Bones, int32 Ancestor, int32 Bone)
-	{
-		for (int32 P = Bones[Bone].Parent; P != INDEX_NONE; P = Bones[P].Parent)
-		{
-			if (P == Ancestor) return true;
-		}
-		return false;
-	}
 }
 
 FString FVRoidImportBuild::GetVRoidBoneName(const FString& H, int32 SpecVersion)
@@ -137,17 +128,17 @@ FTransform FVRoidImportBuild::NodeWorldUE(int32 Node) const
 	return Model.Nodes.IsValidIndex(Node) ? ConvertTransform(Model.Nodes[Node].World) : FTransform::Identity;
 }
 
-bool FVRoidImportBuild::Build(const USkeleton* BaseSkeleton, const FVRoidBuildOptions& Options, FString& OutError)
+bool FVRoidImportBuild::Build(const FVRoidBuildOptions& Options, FString& OutError)
 {
 	Warnings.Reset();
-	if (!BuildSkeleton(BaseSkeleton, Options, OutError))
+	if (!BuildSkeleton(Options, OutError))
 	{
 		return false;
 	}
 	return BuildGeometry(Options, OutError);
 }
 
-bool FVRoidImportBuild::BuildSkeleton(const USkeleton* BaseSkeleton, const FVRoidBuildOptions& Options, FString& OutError)
+bool FVRoidImportBuild::BuildSkeleton(const FVRoidBuildOptions& Options, FString& OutError)
 {
 	const TArray<FVRMNode>& Nodes = Model.Nodes;
 	const int32 NumNodes = Nodes.Num();
@@ -285,100 +276,6 @@ bool FVRoidImportBuild::BuildSkeleton(const USkeleton* BaseSkeleton, const FVRoi
 			}
 			Temp[Index].Name = Name;
 			Used.Add(Name);
-		}
-	}
-
-	// --- Make the hierarchy compatible with the established base skeleton
-	if (BaseSkeleton)
-	{
-		const FReferenceSkeleton& BaseRef = BaseSkeleton->GetReferenceSkeleton();
-		auto FindTemp = [&Temp](const FName& Name) { return Temp.IndexOfByPredicate([&Name](const FVRoidBoneDef& B) { return B.Name == Name; }); };
-		auto MakeUnique = [&](const FString& Wanted)
-		{
-			FName Name(*Wanted);
-			int32 Suffix = 1;
-			while (FindTemp(Name) != INDEX_NONE || BaseRef.FindBoneIndex(Name) != INDEX_NONE)
-			{
-				Name = FName(*FString::Printf(TEXT("%s_%d"), *Wanted, Suffix++));
-			}
-			return Name;
-		};
-
-		const int32 MaxIterations = Temp.Num() * 4 + 64;
-		for (int32 Iteration = 0; Iteration < MaxIterations; ++Iteration)
-		{
-			bool bChanged = false;
-			for (int32 Index : DepthFirstOrder(Temp))
-			{
-				if (Temp[Index].Parent == INDEX_NONE)
-				{
-					continue;
-				}
-				const int32 BaseIndex = BaseRef.FindBoneIndex(Temp[Index].Name);
-				if (BaseIndex == INDEX_NONE)
-				{
-					continue; // new bone, will be merged into the base skeleton
-				}
-				const int32 BaseParent = BaseRef.GetParentIndex(BaseIndex);
-				const FName ModelParent = Temp[Temp[Index].Parent].Name;
-				if (BaseParent != INDEX_NONE && BaseRef.GetBoneName(BaseParent) == ModelParent)
-				{
-					continue; // compatible
-				}
-
-				const FString BoneLabel = Temp[Index].Name.ToString();
-
-				// 1) Base has intermediate bones that this model lacks (e.g. no UpperChest): insert them.
-				TArray<FName> Missing;
-				bool bReachedModelParent = false;
-				for (int32 A = BaseParent; A != INDEX_NONE; A = BaseRef.GetParentIndex(A))
-				{
-					const FName AName = BaseRef.GetBoneName(A);
-					if (AName == ModelParent) { bReachedModelParent = true; break; }
-					if (FindTemp(AName) != INDEX_NONE) break;
-					Missing.Add(AName);
-				}
-				if (bReachedModelParent && Missing.Num() > 0)
-				{
-					int32 Parent = Temp[Index].Parent;
-					for (int32 k = Missing.Num() - 1; k >= 0; --k)
-					{
-						FVRoidBoneDef Inserted;
-						Inserted.Name = Missing[k];
-						Inserted.Parent = Parent;
-						Inserted.World = Temp[Parent].World;
-						Parent = Temp.Add(Inserted);
-					}
-					Temp[Index].Parent = Parent;
-					Warnings.Add(FString::Printf(TEXT("Inserted %d placeholder bone(s) above '%s' to match the base skeleton."), Missing.Num(), *BoneLabel));
-					bChanged = true;
-					break;
-				}
-
-				// 2) The model has extra intermediate bones (e.g. "Armature"): parent directly to the base parent.
-				const int32 BaseParentInModel = BaseParent != INDEX_NONE ? FindTemp(BaseRef.GetBoneName(BaseParent)) : INDEX_NONE;
-				if (BaseParentInModel != INDEX_NONE && IsAncestor(Temp, BaseParentInModel, Index))
-				{
-					Temp[Index].Parent = BaseParentInModel;
-					Warnings.Add(FString::Printf(TEXT("Re-parented '%s' to '%s' to match the base skeleton."), *BoneLabel, *Temp[BaseParentInModel].Name.ToString()));
-					bChanged = true;
-					break;
-				}
-
-				// 3) Incompatible: rename so it becomes a new, model specific bone.
-				const FName NewName = MakeUnique(BoneLabel + TEXT("_") + ModelName);
-				if (!Temp[Index].Humanoid.IsEmpty())
-				{
-					Warnings.Add(FString::Printf(TEXT("Humanoid bone '%s' has a different parent than in the base skeleton and was renamed '%s'; base animations will not drive it."), *BoneLabel, *NewName.ToString()));
-				}
-				Temp[Index].Name = NewName;
-				bChanged = true;
-				break;
-			}
-			if (!bChanged)
-			{
-				break;
-			}
 		}
 	}
 

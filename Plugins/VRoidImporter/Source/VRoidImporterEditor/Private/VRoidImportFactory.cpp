@@ -90,10 +90,10 @@ UObject* UVRoidImportFactory::ImportVRM(UObject* InParent, FName InName, EObject
 	Session->BaseFolder = BaseFolder;
 
 	USkeleton* BaseSkeleton = nullptr;
-	UAnimBlueprint* PostProcessBlueprint = nullptr;
+	USkeletalMesh* BaseMesh = nullptr;
 
 	// =====================================================================================
-	// Phase 1: parse, establish the base if needed, convert, build the preview
+	// Phase 1: parse, base materials, convert, build the preview
 	// =====================================================================================
 	{
 		FScopedSlowTask Progress(5.f, FText::Format(LOCTEXT("Preparing", "Preparing VRoid model {0}..."), FText::FromString(ModelName)));
@@ -127,50 +127,27 @@ UObject* UVRoidImportFactory::ImportVRM(UObject* InParent, FName InName, EObject
 		Session->BaseLit = EnsureBaseMaterial(Settings->BaseLitMaterial, EVRoidBaseMaterial::Lit);
 		Session->BaseUnlit = EnsureBaseMaterial(Settings->BaseUnlitMaterial, EVRoidBaseMaterial::Unlit);
 
+		// The base skeleton / mesh are only created after the dialog is confirmed.
 		BaseSkeleton = Settings->BaseSkeleton.LoadSynchronous();
+		BaseMesh = Settings->BaseMesh.LoadSynchronous();
+		Session->bEstablishesBase = (BaseSkeleton == nullptr);
+		if (BaseSkeleton)
+		{
+			Session->BaseSkeletonPath = BaseSkeleton->GetPathName();
+		}
 
-		// Convert (made compatible with the base skeleton when one exists)
+		// Convert: every model keeps its own, untouched bone hierarchy
 		Progress.EnterProgressFrame(1.f, LOCTEXT("Converting", "Converting skeleton and geometry"));
 		FVRoidBuildOptions Options;
 		Options.bRenameHumanoidBones = Settings->bRenameHumanoidBonesToVRoid;
 		Options.bImportMorphTargets = Settings->bImportMorphTargets;
-		if (!Build.Build(BaseSkeleton, Options, Error))
+		if (!Build.Build(Options, Error))
 		{
 			return Fail(Error);
 		}
 		for (const FString& W : Build.Warnings)
 		{
 			Warn->Logf(ELogVerbosity::Warning, TEXT("%s: %s"), *ModelName, *W);
-		}
-
-		// First import: this model's hierarchy becomes the base VRoid skeleton
-		if (!BaseSkeleton)
-		{
-			BaseSkeleton = VRoidAssetUtils::CreateBaseSkeleton(BaseFolder, Build);
-			if (!BaseSkeleton)
-			{
-				return Fail(TEXT("Could not create the base VRoid skeleton."));
-			}
-			Settings->BaseSkeleton = BaseSkeleton;
-			Session->bBaseCreatedByThisImport = true;
-			NewBaseAssets.Add(BaseSkeleton);
-			bSettingsChanged = true;
-		}
-		Session->BaseSkeletonPath = BaseSkeleton->GetPathName();
-
-		if (Settings->bAssignPostProcessAnimBlueprint)
-		{
-			PostProcessBlueprint = Settings->PostProcessAnimBlueprint.LoadSynchronous();
-			if (!PostProcessBlueprint)
-			{
-				PostProcessBlueprint = VRoidAssetUtils::GetOrCreatePostProcessAnimBlueprint(BaseFolder, BaseSkeleton);
-				if (PostProcessBlueprint)
-				{
-					Settings->PostProcessAnimBlueprint = PostProcessBlueprint;
-					NewBaseAssets.Add(PostProcessBlueprint);
-					bSettingsChanged = true;
-				}
-			}
 		}
 
 		if (bSettingsChanged)
@@ -209,7 +186,7 @@ UObject* UVRoidImportFactory::ImportVRM(UObject* InParent, FName InName, EObject
 	// =====================================================================================
 	// Phase 2: create the assets
 	// =====================================================================================
-	FScopedSlowTask Progress(4.f, FText::Format(LOCTEXT("Importing", "Importing VRoid model {0}..."), FText::FromString(ModelName)));
+	FScopedSlowTask Progress(5.f, FText::Format(LOCTEXT("Importing", "Importing VRoid model {0}..."), FText::FromString(ModelName)));
 	Progress.MakeDialog();
 
 	// Textures are created lazily, only for images actually used by a material.
@@ -252,6 +229,71 @@ UObject* UVRoidImportFactory::ImportVRM(UObject* InParent, FName InName, EObject
 		SlotMaterials[i] = Instance;
 	}
 
+	// First import: establish the base (SKEL_VRoid_Base + SK_VRoid_Base). The base is the animation target;
+	// every model, this one included, gets its own skeleton and inherits the base's rotations at runtime.
+	Progress.EnterProgressFrame(1.f, LOCTEXT("EstablishBase", "Checking the VRoid base"));
+	if (Session->bEstablishesBase)
+	{
+		BaseSkeleton = VRoidAssetUtils::FindOrCreateModelSkeleton(BaseFolder, TEXT("SKEL_VRoid_Base"), Build);
+		if (!BaseSkeleton)
+		{
+			return Fail(TEXT("Could not create the base VRoid skeleton."));
+		}
+		bool bBaseMeshCreated = false;
+		BaseMesh = VRoidAssetUtils::FindOrCreateAsset<USkeletalMesh>(BaseFolder, TEXT("SK_VRoid_Base"), bBaseMeshCreated);
+		if (!BaseMesh)
+		{
+			return Fail(TEXT("Could not create the base VRoid mesh."));
+		}
+		TArray<int32> AllSlots;
+		for (int32 i = 0; i < Build.Slots.Num(); ++i)
+		{
+			AllSlots.Add(i);
+		}
+		FString Error;
+		if (!VRoidAssetUtils::BuildSkeletalMesh(BaseMesh, Build, AllSlots, SlotMaterials, BaseSkeleton, Settings->bImportMorphTargets, Error))
+		{
+			return Fail(FString::Printf(TEXT("Could not build the base mesh: %s"), *Error));
+		}
+		BaseMesh->RemoveUserDataOfClass(UVRoidModelData::StaticClass());
+		UVRoidModelData* BaseData = Build.CreateModelData(BaseMesh, nullptr);
+		BaseData->bIsBaseModel = true;
+		BaseData->BaseSkeleton = BaseSkeleton;
+		BaseData->BaseHumanoidBones = BaseData->HumanoidBones;
+		BaseMesh->AddAssetUserData(BaseData);
+		BaseMesh->MarkPackageDirty();
+		if (bBaseMeshCreated)
+		{
+			FAssetRegistryModule::AssetCreated(BaseMesh);
+		}
+		BaseSkeleton->SetPreviewMesh(BaseMesh);
+		BaseSkeleton->MarkPackageDirty();
+
+		Settings->BaseSkeleton = BaseSkeleton;
+		Settings->BaseMesh = BaseMesh;
+		Settings->SaveSettings();
+		VRoidAssetUtils::SaveAssets(TArray<UObject*>{ BaseSkeleton, BaseMesh });
+		Session->BaseSkeletonPath = BaseSkeleton->GetPathName();
+	}
+
+	// Humanoid bone names of the base, used to match this model's bones to the base's.
+	TMap<FName, FName> BaseHumanoidBones;
+	if (const UVRoidModelData* BaseData = BaseMesh ? Cast<UVRoidModelData>(BaseMesh->GetAssetUserDataOfClass(UVRoidModelData::StaticClass())) : nullptr)
+	{
+		BaseHumanoidBones = BaseData->HumanoidBones;
+	}
+	else
+	{
+		Warn->Logf(ELogVerbosity::Warning, TEXT("%s: the base mesh (Project Settings > VRoid Importer > Base Mesh) is not set; humanoid bones are matched to the base by name."), *ModelName);
+	}
+
+	// This model's own skeleton (shared by its split pieces)
+	USkeleton* ModelSkeleton = VRoidAssetUtils::FindOrCreateModelSkeleton(TargetFolder, FString::Printf(TEXT("SKEL_%s"), *ModelName), Build);
+	if (!ModelSkeleton)
+	{
+		return Fail(TEXT("Could not create the model's skeleton."));
+	}
+
 	// Pieces: the main mesh plus one mesh per group
 	Progress.EnterProgressFrame(1.f, LOCTEXT("Meshes", "Building skeletal meshes"));
 	struct FPiece
@@ -279,7 +321,13 @@ UObject* UVRoidImportFactory::ImportVRM(UObject* InParent, FName InName, EObject
 		return Fail(TEXT("Nothing to import: no material slot is assigned to the main mesh or to a group."));
 	}
 
-	const int32 BoneCountBefore = BaseSkeleton->GetReferenceSkeleton().GetRawBoneNum();
+	UAnimBlueprint* PostProcessBlueprint = nullptr;
+	if (Settings->bCreatePostProcessAnimBlueprint)
+	{
+		PostProcessBlueprint = VRoidAssetUtils::GetOrCreatePostProcessAnimBlueprint(TargetFolder,
+			FString::Printf(TEXT("ABP_%s_PostProcess"), *ModelName), ModelSkeleton, true);
+	}
+
 	TArray<FString> BuiltNames;
 	for (FPiece& Piece : Pieces)
 	{
@@ -301,7 +349,7 @@ UObject* UVRoidImportFactory::ImportVRM(UObject* InParent, FName InName, EObject
 		}
 
 		FString Error;
-		if (!VRoidAssetUtils::BuildSkeletalMesh(Piece.Mesh, Build, Piece.Slots, SlotMaterials, BaseSkeleton, Settings->bImportMorphTargets, Error))
+		if (!VRoidAssetUtils::BuildSkeletalMesh(Piece.Mesh, Build, Piece.Slots, SlotMaterials, ModelSkeleton, Settings->bImportMorphTargets, Error))
 		{
 			return Fail(Error);
 		}
@@ -309,7 +357,11 @@ UObject* UVRoidImportFactory::ImportVRM(UObject* InParent, FName InName, EObject
 		// Spring bones / colliders / expressions for the runtime
 		Piece.Mesh->RemoveUserDataOfClass(UVRoidModelData::StaticClass());
 		const TSet<int32> RelevantBones = Build.GatherRelevantBones(Piece.Slots);
-		Piece.Mesh->AddAssetUserData(Build.CreateModelData(Piece.Mesh, &RelevantBones));
+		UVRoidModelData* Data = Build.CreateModelData(Piece.Mesh, &RelevantBones);
+		Data->bIsBaseModel = false;
+		Data->BaseSkeleton = BaseSkeleton;
+		Data->BaseHumanoidBones = BaseHumanoidBones;
+		Piece.Mesh->AddAssetUserData(Data);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (PostProcessBlueprint && PostProcessBlueprint->GeneratedClass)
@@ -326,13 +378,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		BuiltNames.Add(Piece.Mesh->GetName());
 	}
 
-	// New bones (hair, skirt, accessories ...) only take rotations from animations
-	VRoidAssetUtils::ConfigureRetargeting(BaseSkeleton, BoneCountBefore, Build.RootBoneName, Build.HipsBoneName);
-	if (!BaseSkeleton->GetPreviewMesh())
+	if (!ModelSkeleton->GetPreviewMesh())
 	{
-		BaseSkeleton->SetPreviewMesh(Pieces[0].Mesh);
+		ModelSkeleton->SetPreviewMesh(Pieces[0].Mesh);
 	}
-	BaseSkeleton->MarkPackageDirty();
+	ModelSkeleton->MarkPackageDirty();
 
 	// Colliders -> physics asset
 	Progress.EnterProgressFrame(1.f, LOCTEXT("Physics", "Converting colliders"));
@@ -362,7 +412,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TEXT("Imported VRoid model %s: %s, %d material instances, %d textures, %d spring chains%s.%s"),
 		*ModelName, *FString::Join(BuiltNames, TEXT(", ")), SlotMaterials.Num(), Textures.Num(), Chains,
 		PhysicsAsset ? TEXT(", physics asset") : TEXT(""),
-		Session->bBaseCreatedByThisImport ? TEXT("\nThe VRoid base (skeleton, materials, post-process Anim Blueprint) was established.") : TEXT(""))));
+		Session->bEstablishesBase ? TEXT("\nThe VRoid base (SKEL_VRoid_Base, SK_VRoid_Base, base materials) was established.") : TEXT(""))));
 	Info.ExpireDuration = 6.f;
 	Info.bUseLargeFont = false;
 	FSlateNotificationManager::Get().AddNotification(Info);

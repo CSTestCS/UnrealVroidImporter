@@ -2,6 +2,10 @@
 #include "VRoidModelData.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimSequence.h"
+#include "AnimNode_VRoidRetargetFromBase.h"
+#include "UObject/UnrealType.h"
 
 namespace
 {
@@ -88,4 +92,57 @@ void UVRoidBlueprintLibrary::AttachVRoidPartsToBody(USkeletalMeshComponent* Body
 			Part->SetMasterPoseComponent(Body);
 		}
 	}
+}
+
+void UVRoidBlueprintLibrary::SetupVRoidModelOnBase(USkeletalMeshComponent* Model, USkeletalMeshComponent* BaseComponent, bool bHideBase)
+{
+	if (!Model || !BaseComponent || Model == BaseComponent)
+	{
+		return;
+	}
+	if (Model->GetAttachParent() != BaseComponent)
+	{
+		Model->AttachToComponent(BaseComponent, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	}
+	// The base must keep evaluating its pose while invisible, otherwise the model would freeze.
+	BaseComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	if (bHideBase)
+	{
+		BaseComponent->SetVisibility(false, false);
+		BaseComponent->SetCastShadow(false);
+	}
+	Model->AddTickPrerequisiteComponent(BaseComponent);
+}
+
+namespace
+{
+	int32 SetBaseAnimationOn(UAnimInstance* Instance, UAnimSequence* Animation, bool bLoop, float PlayRate)
+	{
+		int32 Count = 0;
+		if (!Instance)
+		{
+			return Count;
+		}
+		for (TFieldIterator<FStructProperty> It(Instance->GetClass()); It; ++It)
+		{
+			if (It->Struct && It->Struct->IsChildOf(FAnimNode_VRoidRetargetFromBase::StaticStruct()))
+			{
+				FAnimNode_VRoidRetargetFromBase* Node = It->ContainerPtrToValuePtr<FAnimNode_VRoidRetargetFromBase>(Instance);
+				Node->SetBaseAnimation(Animation, bLoop, PlayRate, true);
+				++Count;
+			}
+		}
+		return Count;
+	}
+}
+
+bool UVRoidBlueprintLibrary::SetVRoidBaseAnimation(USkeletalMeshComponent* Model, UAnimSequence* BaseAnimation, bool bLoop, float PlayRate)
+{
+	if (!Model)
+	{
+		return false;
+	}
+	const int32 Count = SetBaseAnimationOn(Model->GetPostProcessInstance(), BaseAnimation, bLoop, PlayRate)
+		+ SetBaseAnimationOn(Model->GetAnimInstance(), BaseAnimation, bLoop, PlayRate);
+	return Count > 0;
 }

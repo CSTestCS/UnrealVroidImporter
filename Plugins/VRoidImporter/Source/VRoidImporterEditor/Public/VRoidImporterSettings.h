@@ -6,12 +6,12 @@
 #include "VRoidImporterSettings.generated.h"
 
 class USkeleton;
-class UAnimBlueprint;
+class USkeletalMesh;
 class UMaterialInterface;
 
 /**
  * Project Settings > Plugins > VRoid Importer.
- * The "Base" section is filled automatically by the first .vrm import. Clear Base Skeleton to
+ * The "Base" section is filled automatically by the first .vrm import. Clear Base Skeleton and Base Mesh to
  * establish a new base on the next import.
  */
 UCLASS(config = Editor, defaultconfig, meta = (DisplayName = "VRoid Importer"))
@@ -20,17 +20,17 @@ class VROIDIMPORTEREDITOR_API UVRoidImporterSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
-	/** Folder holding the shared base assets (skeleton, base materials, post-process Anim Blueprint). */
+	/** Folder holding the base assets (base skeleton, base mesh, base materials). */
 	UPROPERTY(config, EditAnywhere, Category = "Base", meta = (ContentDir))
 	FDirectoryPath BaseAssetFolder;
 
-	/** Skeleton shared by every imported VRoid model. Created by the first import. */
+	/** The base VRoid skeleton. Animations are authored for it; every model (with its own skeleton) can play them. Created by the first import. */
 	UPROPERTY(config, EditAnywhere, Category = "Base")
 	TSoftObjectPtr<USkeleton> BaseSkeleton;
 
-	/** Post-process Anim Blueprint (spring bones + rotation-only retargeting) assigned to every imported mesh. */
+	/** The base mesh (SK_VRoid_Base). Used as the hidden animation driver of VRoid characters. Created by the first import. */
 	UPROPERTY(config, EditAnywhere, Category = "Base")
-	TSoftObjectPtr<UAnimBlueprint> PostProcessAnimBlueprint;
+	TSoftObjectPtr<USkeletalMesh> BaseMesh;
 
 	UPROPERTY(config, EditAnywhere, Category = "Base|Materials")
 	TSoftObjectPtr<UMaterialInterface> BaseToonMaterial;
@@ -45,7 +45,7 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Base|Materials")
 	TSoftObjectPtr<UMaterialInterface> DefaultParentMaterialOverride;
 
-	/** Rename VRM humanoid bones to the standard VRoid names (J_Bip_C_Hips, ...) so non-VRoid VRMs share the base bones. */
+	/** Rename VRM humanoid bones to the standard VRoid names (J_Bip_C_Hips, ...) for consistent naming across models. Matching to the base uses the humanoid map either way. */
 	UPROPERTY(config, EditAnywhere, Category = "Import")
 	bool bRenameHumanoidBonesToVRoid = true;
 
@@ -56,9 +56,9 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Import")
 	bool bCreatePhysicsAsset = true;
 
-	/** Assign ABP_VRoid_PostProcess as the mesh's Post Process Anim Blueprint (spring bones work without any setup). */
+	/** Create ABP_<Model>_PostProcess (inherit base rotations + spring bones) and assign it as the meshes' Post Process Anim Blueprint. */
 	UPROPERTY(config, EditAnywhere, Category = "Import")
-	bool bAssignPostProcessAnimBlueprint = true;
+	bool bCreatePostProcessAnimBlueprint = true;
 
 	/** Show the preview / material / grouping dialog. Automated imports never show it. */
 	UPROPERTY(config, EditAnywhere, Category = "Import")

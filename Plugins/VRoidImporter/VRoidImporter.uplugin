@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0.0",
 	"FriendlyName": "VRoid Importer",
-	"Description": "Imports .vrm (VRM 0.x / 1.0) models onto a shared base VRoid skeleton with material instancing, live preview, mesh splitting, collider-to-physics conversion and spring bone simulation.",
+	"Description": "Imports .vrm (VRM 0.x / 1.0) models with their own skeletons that inherit the rotations of base VRoid animations, with material instancing, live preview, mesh splitting, collider-to-physics conversion and spring bone simulation.",
 	"Category": "Importers",
 	"CreatedBy": "",
 	"CreatedByURL": "",
@@ -18,12 +18,14 @@
 		{
 			"Name": "VRoidImporterRuntime",
 			"Type": "Runtime",
-			"LoadingPhase": "PreDefault"
+			"LoadingPhase": "PreDefault",
+			"WhitelistPlatforms": [ "Win64" ]
 		},
 		{
 			"Name": "VRoidImporterEditor",
 			"Type": "Editor",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"WhitelistPlatforms": [ "Win64" ]
 		}
 	]
 }

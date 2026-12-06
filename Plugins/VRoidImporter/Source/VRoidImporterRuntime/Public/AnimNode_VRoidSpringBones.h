@@ -1,43 +1,24 @@
-// VRoid Importer - post-process node: rotation-only retargeting + VRM spring bones.
+// VRoid Importer - VRM spring bone simulation.
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Animation/AnimNodeBase.h"
-#include "AnimNode_VRoidPostProcess.generated.h"
+#include "AnimNode_VRoidSpringBones.generated.h"
 
 class UVRoidModelData;
 
 /**
- * Runs after the main animation of a VRoid mesh (it is placed in the generated
- * "ABP_VRoid_PostProcess" post-process Anim Blueprint, but can be used in any Anim Blueprint).
- *
- *  1. Rotation only: every bone keeps the translation and scale of the playing mesh's own
- *     reference pose, so animations made for the base VRoid skeleton only drive rotations
- *     (root and, optionally, hips translation are kept from the animation).
- *  2. Spring bones: VRM 0.x / 1.0 spring bone simulation reproducing UniVRM's algorithm
- *     (verlet integration, stiffness, gravity, drag, hit radius, sphere/capsule colliders, center).
- *
- * All per-model data is read from the UVRoidModelData asset user data on the skeletal mesh.
+ * VRM 0.x / 1.0 spring bone simulation reproducing UniVRM's algorithm (verlet integration, stiffness,
+ * gravity, drag, hit radius, sphere/capsule colliders, center space).
+ * Spring and collider data are read from the UVRoidModelData stored on the playing skeletal mesh.
  */
 USTRUCT(BlueprintInternalUseOnly)
-struct VROIDIMPORTERRUNTIME_API FAnimNode_VRoidPostProcess : public FAnimNode_Base
+struct VROIDIMPORTERRUNTIME_API FAnimNode_VRoidSpringBones : public FAnimNode_Base
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Links)
 	FPoseLink Source;
-
-	/** Force translation/scale of every bone to the playing mesh's reference pose. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Retargeting", meta = (PinHiddenByDefault))
-	bool bRotationOnly = true;
-
-	/** Keep the animated translation of the root bone (root motion). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Retargeting", meta = (PinHiddenByDefault))
-	bool bKeepRootTranslation = true;
-
-	/** Keep the animated (skeleton-scaled) translation of the hips so the body can bob/crouch. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Retargeting", meta = (PinHiddenByDefault))
-	bool bKeepHipsTranslation = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spring Bones", meta = (PinShownByDefault))
 	bool bEnableSpringBones = true;
@@ -57,8 +38,6 @@ struct VROIDIMPORTERRUNTIME_API FAnimNode_VRoidPostProcess : public FAnimNode_Ba
 	/** Optional explicit data. When empty the data stored on the playing skeletal mesh is used. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spring Bones", meta = (PinHiddenByDefault))
 	UVRoidModelData* ModelDataOverride = nullptr;
-
-	FAnimNode_VRoidPostProcess();
 
 	// FAnimNode_Base interface
 	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
@@ -104,7 +83,7 @@ private:
 		float GravityPower = 0.f;
 		FVector GravityDir = FVector(0, 0, -1);
 		float DragForce = 0.4f;
-		// Simulation state (stored in center space when a center bone is used, world space otherwise)
+		// Simulation state (center space when a center bone is used, world space otherwise)
 		FVector CurrentTail = FVector::ZeroVector;
 		FVector PrevTail = FVector::ZeroVector;
 		bool bInitialized = false;
@@ -126,7 +105,6 @@ private:
 	bool bResetRequested = true;
 	float AccumulatedDeltaTime = 0.f;
 	int32 RootIndex = INDEX_NONE;
-	int32 HipsIndex = INDEX_NONE;
 	FVector LastComponentLocation = FVector::ZeroVector;
 	bool bHasLastComponentLocation = false;
 

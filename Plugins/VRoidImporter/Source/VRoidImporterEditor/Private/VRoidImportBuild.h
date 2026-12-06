@@ -70,11 +70,8 @@ public:
 
 	TArray<FString> Warnings;
 
-	/**
-	 * Converts the model. When BaseSkeleton is set the bone hierarchy is made compatible with it
-	 * (missing intermediate bones are inserted, conflicting non humanoid bones renamed).
-	 */
-	bool Build(const USkeleton* BaseSkeleton, const FVRoidBuildOptions& Options, FString& OutError);
+	/** Converts the model into its own bone hierarchy and geometry (every model keeps its own skeleton). */
+	bool Build(const FVRoidBuildOptions& Options, FString& OutError);
 
 	/** Creates the runtime data. If RelevantBones is set, only spring chains moving those bones are kept. */
 	UVRoidModelData* CreateModelData(UObject* Outer, const TSet<int32>* RelevantBones) const;
@@ -95,6 +92,6 @@ public:
 	static FString GetVRoidBoneName(const FString& HumanoidName, int32 SpecVersion);
 
 private:
-	bool BuildSkeleton(const USkeleton* BaseSkeleton, const FVRoidBuildOptions& Options, FString& OutError);
+	bool BuildSkeleton(const FVRoidBuildOptions& Options, FString& OutError);
 	bool BuildGeometry(const FVRoidBuildOptions& Options, FString& OutError);
 };

@@ -3,7 +3,10 @@
 
 #include "CoreMinimal.h"
 #include "Engine/AssetUserData.h"
+#include "UObject/SoftObjectPtr.h"
 #include "VRoidModelData.generated.h"
+
+class USkeleton;
 
 /** A single VRM collider converted to Unreal space (centimetres, bone local). */
 USTRUCT(BlueprintType)
@@ -137,7 +140,7 @@ struct VROIDIMPORTERRUNTIME_API FVRoidExpression
 
 /**
  * Asset user data stored on every skeletal mesh produced by the VRoid importer.
- * Read at runtime by the VRoid post-process anim node (spring bones / rotation-only retargeting).
+ * Read at runtime by the "VRoid Retarget From Base" and "VRoid Spring Bones" anim nodes.
  */
 UCLASS(BlueprintType)
 class VROIDIMPORTERRUNTIME_API UVRoidModelData : public UAssetUserData
@@ -164,9 +167,21 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VRoid")
 	FName HipsBone;
 
-	/** VRM humanoid bone name (e.g. "leftUpperArm") -> skeleton bone name. */
+	/** VRM humanoid bone name (e.g. "leftUpperArm") -> bone name of this mesh. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "VRoid")
 	TMap<FName, FName> HumanoidBones;
+
+	/** True for the base VRoid mesh (SK_VRoid_Base) that drives every other model. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Base")
+	bool bIsBaseModel = false;
+
+	/** Skeleton the shared animations are made for. Components using it are picked up as the animation driver. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Base")
+	TSoftObjectPtr<USkeleton> BaseSkeleton;
+
+	/** VRM humanoid bone name -> bone name in the base skeleton. Used to match bones between the two skeletons. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Base")
+	TMap<FName, FName> BaseHumanoidBones;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spring Bones")
 	TArray<FVRoidSpringCollider> Colliders;

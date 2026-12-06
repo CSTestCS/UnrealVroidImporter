@@ -407,9 +407,9 @@ FText SVRoidImportDialog::GetInfoText() const
 	const FVRoidImportBuild& B = Session->Build;
 	int32 Joints = 0;
 	for (const FVRMSpringRaw& S : B.Model.Springs) Joints += S.Joints.Num();
-	const FString Base = Session->bBaseCreatedByThisImport
-		? FString::Printf(TEXT("Base VRoid skeleton and base materials were established from this model in %s."), *Session->BaseFolder)
-		: FString::Printf(TEXT("Using base skeleton %s."), *Session->BaseSkeletonPath);
+	const FString Base = Session->bEstablishesBase
+		? FString::Printf(TEXT("First import: this model also establishes the VRoid base (SKEL_VRoid_Base / SK_VRoid_Base in %s). It still gets its own skeleton SKEL_%s."), *Session->BaseFolder, *B.ModelName)
+		: FString::Printf(TEXT("Own skeleton SKEL_%s; inherits the bone rotations of animations made for %s (no stretching to the base's proportions)."), *B.ModelName, *Session->BaseSkeletonPath);
 	return FText::FromString(FString::Printf(
 		TEXT("%s  (VRM %s)%s\n%d bones, %d material slots, %d morph targets, %d spring chains / %d joints, %d colliders, %d expressions.\n%s"),
 		*B.ModelName, B.Model.SpecVersion >= 1 ? TEXT("1.0") : TEXT("0.x"),

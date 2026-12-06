@@ -1,4 +1,4 @@
-#include "AnimNode_VRoidPostProcess.h"
+#include "AnimNode_VRoidSpringBones.h"
 #include "VRoidModelData.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
@@ -6,11 +6,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "BonePose.h"
 
-FAnimNode_VRoidPostProcess::FAnimNode_VRoidPostProcess()
-{
-}
-
-void FAnimNode_VRoidPostProcess::Initialize_AnyThread(const FAnimationInitializeContext& Context)
+void FAnimNode_VRoidSpringBones::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
 	FAnimNode_Base::Initialize_AnyThread(Context);
 	Source.Initialize(Context);
@@ -37,13 +33,13 @@ void FAnimNode_VRoidPostProcess::Initialize_AnyThread(const FAnimationInitialize
 	bResetRequested = true;
 }
 
-void FAnimNode_VRoidPostProcess::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
+void FAnimNode_VRoidSpringBones::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
 {
 	Source.CacheBones(Context);
 	bNeedsRebind = true;
 }
 
-void FAnimNode_VRoidPostProcess::PreUpdate(const UAnimInstance* InAnimInstance)
+void FAnimNode_VRoidSpringBones::PreUpdate(const UAnimInstance* InAnimInstance)
 {
 	const UVRoidModelData* Found = ModelDataOverride;
 	if (!Found && InAnimInstance)
@@ -63,14 +59,14 @@ void FAnimNode_VRoidPostProcess::PreUpdate(const UAnimInstance* InAnimInstance)
 	}
 }
 
-void FAnimNode_VRoidPostProcess::Update_AnyThread(const FAnimationUpdateContext& Context)
+void FAnimNode_VRoidSpringBones::Update_AnyThread(const FAnimationUpdateContext& Context)
 {
 	GetEvaluateGraphExposedInputs().Execute(Context);
 	Source.Update(Context);
 	AccumulatedDeltaTime += Context.GetDeltaTime();
 }
 
-void FAnimNode_VRoidPostProcess::Rebind(const FBoneContainer& BC)
+void FAnimNode_VRoidSpringBones::Rebind(const FBoneContainer& BC)
 {
 	bNeedsRebind = false;
 	bResetRequested = true;
@@ -78,7 +74,6 @@ void FAnimNode_VRoidPostProcess::Rebind(const FBoneContainer& BC)
 	BoundChains.Reset();
 	BoundColliders.Reset();
 	RootIndex = INDEX_NONE;
-	HipsIndex = INDEX_NONE;
 
 	if (!ActiveData)
 	{
@@ -104,7 +99,6 @@ void FAnimNode_VRoidPostProcess::Rebind(const FBoneContainer& BC)
 	{
 		RootIndex = 0;
 	}
-	HipsIndex = ToCompact(ActiveData->HipsBone);
 
 	// Colliders
 	TArray<int32> ColliderRemap;
@@ -181,7 +175,7 @@ void FAnimNode_VRoidPostProcess::Rebind(const FBoneContainer& BC)
 	}
 }
 
-void FAnimNode_VRoidPostProcess::Evaluate_AnyThread(FPoseContext& Output)
+void FAnimNode_VRoidSpringBones::Evaluate_AnyThread(FPoseContext& Output)
 {
 	Source.Evaluate(Output);
 
@@ -198,35 +192,13 @@ void FAnimNode_VRoidPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 		return;
 	}
 
-	FCompactPose& Pose = Output.Pose;
-	const FBoneContainer& BC = Pose.GetBoneContainer();
-
-	if (bRotationOnly)
-	{
-		for (const FCompactPoseBoneIndex BoneIndex : Pose.ForEachBoneIndex())
-		{
-			const int32 Index = BoneIndex.GetInt();
-			if (Index == RootIndex && bKeepRootTranslation)
-			{
-				continue;
-			}
-			const FTransform& Ref = BC.GetRefPoseTransform(BoneIndex);
-			FTransform& Bone = Pose[BoneIndex];
-			if (!(Index == HipsIndex && bKeepHipsTranslation))
-			{
-				Bone.SetTranslation(Ref.GetTranslation());
-			}
-			Bone.SetScale3D(Ref.GetScale3D());
-		}
-	}
-
 	if (bEnableSpringBones && BoundChains.Num() > 0)
 	{
 		SimulateSprings(Output, DeltaTime);
 	}
 }
 
-void FAnimNode_VRoidPostProcess::SimulateSprings(FPoseContext& Output, float DeltaTime)
+void FAnimNode_VRoidSpringBones::SimulateSprings(FPoseContext& Output, float DeltaTime)
 {
 	const FTransform ComponentToWorld = Output.AnimInstanceProxy->GetComponentTransform();
 	const float WorldScale = ComponentToWorld.GetMaximumAxisScale();
@@ -357,11 +329,10 @@ void FAnimNode_VRoidPostProcess::SimulateSprings(FPoseContext& Output, float Del
 	FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CSPose), Output.Pose);
 }
 
-void FAnimNode_VRoidPostProcess::GatherDebugData(FNodeDebugData& DebugData)
+void FAnimNode_VRoidSpringBones::GatherDebugData(FNodeDebugData& DebugData)
 {
 	FString DebugLine = DebugData.GetNodeName(this);
-	DebugLine += FString::Printf(TEXT("(Chains: %d, Colliders: %d, RotationOnly: %d)"),
-		BoundChains.Num(), BoundColliders.Num(), bRotationOnly ? 1 : 0);
+	DebugLine += FString::Printf(TEXT("(Chains: %d, Colliders: %d)"), BoundChains.Num(), BoundColliders.Num());
 	DebugData.AddDebugItem(DebugLine);
 	Source.GatherDebugData(DebugData.BranchFlow(1.f));
 }

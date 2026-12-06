@@ -2,18 +2,18 @@
 
 #include "CoreMinimal.h"
 #include "AnimGraphNode_Base.h"
-#include "AnimNode_VRoidPostProcess.h"
-#include "AnimGraphNode_VRoidPostProcess.generated.h"
+#include "AnimNode_VRoidRetargetFromBase.h"
+#include "AnimGraphNode_VRoidRetargetFromBase.generated.h"
 
-/** Editor node for FAnimNode_VRoidPostProcess (rotation-only retargeting + VRM spring bones). */
+/** Editor node for FAnimNode_VRoidRetargetFromBase. */
 UCLASS()
-class VROIDIMPORTEREDITOR_API UAnimGraphNode_VRoidPostProcess : public UAnimGraphNode_Base
+class VROIDIMPORTEREDITOR_API UAnimGraphNode_VRoidRetargetFromBase : public UAnimGraphNode_Base
 {
 	GENERATED_BODY()
 
 public:
 	UPROPERTY(EditAnywhere, Category = Settings)
-	FAnimNode_VRoidPostProcess Node;
+	FAnimNode_VRoidRetargetFromBase Node;
 
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FText GetTooltipText() const override;

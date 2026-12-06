@@ -15,6 +15,8 @@ class USkeleton;
 class USkeletalMesh;
 class UPhysicsAsset;
 class UAnimBlueprint;
+class UAnimInstance;
+class UBlueprint;
 
 struct FVRoidDecodedImage
 {
@@ -87,6 +89,22 @@ namespace VRoidAssetUtils
 	 * Input Pose -> [VRoid Retarget From Base] -> VRoid Spring Bones -> Output Pose.
 	 */
 	UAnimBlueprint* GetOrCreatePostProcessAnimBlueprint(const FString& PackagePath, const FString& Name, USkeleton* Skeleton, bool bRetargetFromBase);
+
+	/** A split part of a model placed in the character Blueprint. */
+	struct FCharacterPart
+	{
+		FString Group;
+		USkeletalMesh* Mesh = nullptr;
+	};
+
+	/**
+	 * Creates (or updates) BP_<Model>, a Blueprint of AVRoidCharacter:
+	 * Mesh = BaseMesh playing BaseAnimClass (hidden driver), VRoidModel = ModelMesh, one component per part.
+	 * The capsule and mesh offset are fitted to ModelBounds (Unreal space, feet at Z = 0).
+	 * Existing Blueprints keep their other settings and components.
+	 */
+	UBlueprint* GetOrCreateCharacterBlueprint(const FString& PackagePath, const FString& Name, USkeletalMesh* BaseMesh,
+		UClass* BaseAnimClass, USkeletalMesh* ModelMesh, const TArray<FCharacterPart>& Parts, const FBox& ModelBounds);
 
 	/** Saves the packages of the given assets to disk. */
 	void SaveAssets(const TArray<UObject*>& Assets);

@@ -7,12 +7,13 @@
 /**
  * Imports .vrm files (VRM 0.x and 1.0).
  *
- * First import: establishes the base VRoid skeleton, the base parent materials and the
- * post-process Anim Blueprint. Every import (including the first) then:
- *  - merges the model's bones into the base skeleton (animations drive rotations only),
+ * First import: establishes the base VRoid skeleton and mesh (SKEL_VRoid_Base / SK_VRoid_Base) and the base
+ * parent materials. Every import (including the first) then:
+ *  - gives the model its own skeleton; at runtime it inherits the base's bone rotations (no stretching),
  *  - lets the user pick a parent material per slot and split slots into group meshes (with preview),
  *  - creates textures and material instances suffixed with the model name,
- *  - converts VRM colliders into a Physics Asset and spring bones into runtime data.
+ *  - converts VRM colliders into a Physics Asset and spring bones into runtime data,
+ *  - creates a post-process Anim Blueprint and a ready-to-play character Blueprint.
  */
 UCLASS(hidecategories = Object)
 class VROIDIMPORTEREDITOR_API UVRoidImportFactory : public UFactory

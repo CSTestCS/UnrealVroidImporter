@@ -7,6 +7,50 @@
 
 class UVRoidModelData;
 
+/** Internal simulation data of FAnimNode_VRoidSpringBones (plain C++, not reflected). */
+struct FVRoidSpringBoundCollider
+{
+	int32 Bone = INDEX_NONE;
+	FVector Offset = FVector::ZeroVector;
+	FVector Tail = FVector::ZeroVector;
+	float Radius = 0.f;
+	bool bCapsule = false;
+};
+
+struct FVRoidSpringWorldCollider
+{
+	FVector Pos = FVector::ZeroVector;
+	FVector Tail = FVector::ZeroVector;
+	float Radius = 0.f;
+	bool bCapsule = false;
+	bool bValid = false;
+};
+
+struct FVRoidSpringBoundJoint
+{
+	int32 Bone = INDEX_NONE;
+	int32 Parent = INDEX_NONE;
+	FQuat InitLocalRotation = FQuat::Identity;
+	FVector BoneAxis = FVector(0, 0, 1);
+	float Length = 0.f;
+	float HitRadius = 0.f;
+	float Stiffness = 1.f;
+	float GravityPower = 0.f;
+	FVector GravityDir = FVector(0, 0, -1);
+	float DragForce = 0.4f;
+	// Simulation state (center space when a center bone is used, world space otherwise)
+	FVector CurrentTail = FVector::ZeroVector;
+	FVector PrevTail = FVector::ZeroVector;
+	bool bInitialized = false;
+};
+
+struct FVRoidSpringBoundChain
+{
+	TArray<FVRoidSpringBoundJoint> Joints;
+	TArray<int32> Colliders;
+	int32 Center = INDEX_NONE;
+};
+
 /**
  * VRM 0.x / 1.0 spring bone simulation reproducing UniVRM's algorithm (verlet integration, stiffness,
  * gravity, drag, hit radius, sphere/capsule colliders, center space).
@@ -53,49 +97,6 @@ struct VROIDIMPORTERRUNTIME_API FAnimNode_VRoidSpringBones : public FAnimNode_Ba
 	void ResetSprings() { bResetRequested = true; }
 
 private:
-	struct FBoundCollider
-	{
-		int32 Bone = INDEX_NONE;
-		FVector Offset = FVector::ZeroVector;
-		FVector Tail = FVector::ZeroVector;
-		float Radius = 0.f;
-		bool bCapsule = false;
-	};
-
-	struct FWorldCollider
-	{
-		FVector Pos = FVector::ZeroVector;
-		FVector Tail = FVector::ZeroVector;
-		float Radius = 0.f;
-		bool bCapsule = false;
-		bool bValid = false;
-	};
-
-	struct FBoundJoint
-	{
-		int32 Bone = INDEX_NONE;
-		int32 Parent = INDEX_NONE;
-		FQuat InitLocalRotation = FQuat::Identity;
-		FVector BoneAxis = FVector(0, 0, 1);
-		float Length = 0.f;
-		float HitRadius = 0.f;
-		float Stiffness = 1.f;
-		float GravityPower = 0.f;
-		FVector GravityDir = FVector(0, 0, -1);
-		float DragForce = 0.4f;
-		// Simulation state (center space when a center bone is used, world space otherwise)
-		FVector CurrentTail = FVector::ZeroVector;
-		FVector PrevTail = FVector::ZeroVector;
-		bool bInitialized = false;
-	};
-
-	struct FBoundChain
-	{
-		TArray<FBoundJoint> Joints;
-		TArray<int32> Colliders;
-		int32 Center = INDEX_NONE;
-	};
-
 	void Rebind(const FBoneContainer& BoneContainer);
 	void SimulateSprings(FPoseContext& Output, float DeltaTime);
 
@@ -108,7 +109,7 @@ private:
 	FVector LastComponentLocation = FVector::ZeroVector;
 	bool bHasLastComponentLocation = false;
 
-	TArray<FBoundCollider> BoundColliders;
-	TArray<FWorldCollider> WorldColliders;
-	TArray<FBoundChain> BoundChains;
+	TArray<FVRoidSpringBoundCollider> BoundColliders;
+	TArray<FVRoidSpringWorldCollider> WorldColliders;
+	TArray<FVRoidSpringBoundChain> BoundChains;
 };

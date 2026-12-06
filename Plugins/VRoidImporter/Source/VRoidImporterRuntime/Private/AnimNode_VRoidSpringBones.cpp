@@ -111,7 +111,7 @@ void FAnimNode_VRoidSpringBones::Rebind(const FBoneContainer& BC)
 		{
 			continue;
 		}
-		FBoundCollider& B = BoundColliders.AddDefaulted_GetRef();
+		FVRoidSpringBoundCollider& B = BoundColliders.AddDefaulted_GetRef();
 		B.Bone = Bone;
 		B.Offset = C.Offset;
 		B.Tail = C.Tail;
@@ -124,7 +124,7 @@ void FAnimNode_VRoidSpringBones::Rebind(const FBoneContainer& BC)
 	// Chains
 	for (const FVRoidSpringChain& Chain : ActiveData->Chains)
 	{
-		FBoundChain Bound;
+		FVRoidSpringBoundChain Bound;
 		Bound.Center = ToCompact(Chain.CenterBone);
 
 		for (int32 GroupIndex : Chain.ColliderGroups)
@@ -155,7 +155,7 @@ void FAnimNode_VRoidSpringBones::Rebind(const FBoneContainer& BC)
 				continue;
 			}
 			const FCompactPoseBoneIndex CompactBone(Bone);
-			FBoundJoint& B = Bound.Joints.AddDefaulted_GetRef();
+			FVRoidSpringBoundJoint& B = Bound.Joints.AddDefaulted_GetRef();
 			B.Bone = Bone;
 			B.Parent = BC.GetParentBoneIndex(CompactBone).GetInt();
 			B.InitLocalRotation = BC.GetRefPoseTransform(CompactBone).GetRotation();
@@ -224,9 +224,9 @@ void FAnimNode_VRoidSpringBones::SimulateSprings(FPoseContext& Output, float Del
 	// Colliders follow body bones which are not affected by springs; resolve them once.
 	for (int32 i = 0; i < BoundColliders.Num(); ++i)
 	{
-		const FBoundCollider& C = BoundColliders[i];
+		const FVRoidSpringBoundCollider& C = BoundColliders[i];
 		const FTransform BoneWorld = CSPose.GetComponentSpaceTransform(FCompactPoseBoneIndex(C.Bone)) * ComponentToWorld;
-		FWorldCollider& W = WorldColliders[i];
+		FVRoidSpringWorldCollider& W = WorldColliders[i];
 		W.Pos = BoneWorld.TransformPosition(C.Offset);
 		W.Tail = BoneWorld.TransformPosition(C.Tail);
 		W.Radius = C.Radius * WorldScale;
@@ -237,13 +237,13 @@ void FAnimNode_VRoidSpringBones::SimulateSprings(FPoseContext& Output, float Del
 	TArray<FBoneTransform> SingleBone;
 	SingleBone.Reserve(1);
 
-	for (FBoundChain& Chain : BoundChains)
+	for (FVRoidSpringBoundChain& Chain : BoundChains)
 	{
 		const FTransform CenterWorld = Chain.Center != INDEX_NONE
 			? CSPose.GetComponentSpaceTransform(FCompactPoseBoneIndex(Chain.Center)) * ComponentToWorld
 			: FTransform::Identity;
 
-		for (FBoundJoint& Joint : Chain.Joints)
+		for (FVRoidSpringBoundJoint& Joint : Chain.Joints)
 		{
 			const FCompactPoseBoneIndex BoneIndex(Joint.Bone);
 			const FTransform BoneCS = CSPose.GetComponentSpaceTransform(BoneIndex);
@@ -287,7 +287,7 @@ void FAnimNode_VRoidSpringBones::SimulateSprings(FPoseContext& Output, float Del
 				const float JointRadius = Joint.HitRadius * WorldScale;
 				for (int32 ColliderIndex : Chain.Colliders)
 				{
-					const FWorldCollider& C = WorldColliders[ColliderIndex];
+					const FVRoidSpringWorldCollider& C = WorldColliders[ColliderIndex];
 					if (!C.bValid)
 					{
 						continue;

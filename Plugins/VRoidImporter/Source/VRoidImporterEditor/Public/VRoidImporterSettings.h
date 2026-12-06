@@ -8,6 +8,7 @@
 class USkeleton;
 class USkeletalMesh;
 class UMaterialInterface;
+class UAnimInstance;
 
 /**
  * Project Settings > Plugins > VRoid Importer.
@@ -31,6 +32,13 @@ public:
 	/** The base mesh (SK_VRoid_Base). Used as the hidden animation driver of VRoid characters. Created by the first import. */
 	UPROPERTY(config, EditAnywhere, Category = "Base")
 	TSoftObjectPtr<USkeletalMesh> BaseMesh;
+
+	/**
+	 * Anim Blueprint made for the base skeleton (SKEL_VRoid_Base) that generated characters play, e.g. your
+	 * locomotion Anim Blueprint. Optional: it can also be set later in each BP_<Model> (Mesh > Anim Class).
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Base", meta = (DisplayName = "Base Anim Blueprint"))
+	TSoftClassPtr<UAnimInstance> BaseAnimClass;
 
 	UPROPERTY(config, EditAnywhere, Category = "Base|Materials")
 	TSoftObjectPtr<UMaterialInterface> BaseToonMaterial;
@@ -59,6 +67,10 @@ public:
 	/** Create ABP_<Model>_PostProcess (inherit base rotations + spring bones) and assign it as the meshes' Post Process Anim Blueprint. */
 	UPROPERTY(config, EditAnywhere, Category = "Import")
 	bool bCreatePostProcessAnimBlueprint = true;
+
+	/** Create BP_<Model>: a ready-to-play VRoid Character (hidden animated base + the model + its split parts). */
+	UPROPERTY(config, EditAnywhere, Category = "Import")
+	bool bCreateCharacterBlueprint = true;
 
 	/** Show the preview / material / grouping dialog. Automated imports never show it. */
 	UPROPERTY(config, EditAnywhere, Category = "Import")

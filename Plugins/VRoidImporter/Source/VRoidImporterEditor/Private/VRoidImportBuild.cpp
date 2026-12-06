@@ -409,10 +409,12 @@ bool FVRoidImportBuild::BuildGeometry(const FVRoidBuildOptions& Options, FString
 					auto Gather = [&](const TArray<FIntVector4>& J, const TArray<FVector4>& W)
 					{
 						if (!J.IsValidIndex(v) || !W.IsValidIndex(v)) return;
+						const int32 JointIds[4] = { J[v].X, J[v].Y, J[v].Z, J[v].W };
+						const float JointWts[4] = { W[v].X, W[v].Y, W[v].Z, W[v].W };
 						for (int32 k = 0; k < 4; ++k)
 						{
-							const float Weight = W[v][k];
-							const int32 Joint = J[v][k];
+							const float Weight = JointWts[k];
+							const int32 Joint = JointIds[k];
 							if (Weight > 0.f && Skin->Joints.IsValidIndex(Joint)) JointWeights.Emplace(Joint, Weight);
 						}
 					};
@@ -549,7 +551,8 @@ bool FVRoidImportBuild::BuildGeometry(const FVRoidBuildOptions& Options, FString
 
 TSet<int32> FVRoidImportBuild::GatherRelevantBones(const TArray<int32>& SlotIndices) const
 {
-	TSet<int32> SlotSet(SlotIndices);
+	TSet<int32> SlotSet;
+	SlotSet.Append(SlotIndices);
 	TBitArray<> PointUsed(false, Points.Num());
 	for (const SkeletalMeshImportData::FMeshFace& Face : Faces)
 	{

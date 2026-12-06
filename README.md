@@ -75,6 +75,16 @@ On **Import** the plugin creates these assets next to the imported file:
 | `Materials/MI_<Slot>_<Model>` | Material instances of the chosen parents. |
 | `PHYS_<Model>` | Physics asset built from the VRM colliders. |
 | `ABP_<Model>_PostProcess` | Assigned as the meshes' *Post Process Anim Blueprint*: `Input Pose → VRoid Retarget From Base → VRoid Spring Bones → Output Pose`. |
+| `BP_<Model>` | A ready-to-play **VRoid Character** Blueprint: the base animation driver, this model and its split parts. Drag it into the level, or set it as the Default Pawn Class. |
+
+### Playing it immediately
+
+1. Once per project: set **Base Anim Blueprint** in *Project Settings → Plugins → VRoid Importer* to your Anim
+   Blueprint made for `SKEL_VRoid_Base` (e.g. a locomotion Blueprint). Every `BP_<Model>` created afterwards plays
+   it. For characters imported earlier, set *Mesh → Anim Class* in their Blueprint.
+2. Import a `.vrm`, then drag `BP_<Model>` into the level or use it as the Default Pawn Class of your Game Mode.
+   It is animated, textured and has working spring bones and collision. Add your input handling to it, or reparent
+   your own character Blueprints to `VRoid Character`.
 
 ## Sharing the base's animations
 
@@ -99,19 +109,27 @@ Two exceptions keep characters planted and moving correctly:
 Non-humanoid bones (hair, skirts, accessories) are left to the model's own spring bones. *Retarget Matching
 Non-Humanoid Bones* on the node also copies the rotations of bones whose names exist in the base.
 
-### Character setup
+### How `BP_<Model>` is set up
 
-1. Create a Character Blueprint. Set its **Mesh** to `SK_VRoid_Base` and its Anim Class to your Anim Blueprint
-   made for `SKEL_VRoid_Base`. Rotate the mesh **-90° yaw** (models face +Y like the UE4 mannequin) and set Z ≈ -90.
-2. Add a **Skeletal Mesh Component** as a child of *Mesh* and set it to the imported `<Model>`. Leave its Anim
-   Class empty: its post-process Anim Blueprint finds the base component on the same actor by itself.
-3. In *BeginPlay* call **Setup VRoid Model On Base** (Model = the new component, Base Component = Mesh,
-   Hide Base = true). The base keeps animating while hidden, and the model follows it with its own proportions.
-4. For split parts (`<Model>_Armor`, …) add more Skeletal Mesh Components under the model and call
-   **Attach VRoid Parts To Body** (Body = the model component).
+`BP_<Model>` is a Blueprint of `VRoid Character` (a `Character` subclass provided by the plugin):
 
-Montages, state machines, IK and root motion all run on the base Anim Blueprint as usual. Every model attached
-to a base component inherits the rotations of that base's pose.
+* **Mesh**, the inherited character mesh: `SK_VRoid_Base` playing the Base Anim Blueprint. It is hidden but keeps
+  animating, because it is the animation driver.
+* **VRoidModel**, attached to Mesh: the imported model. Its post-process Anim Blueprint finds the base on the same
+  actor and inherits its rotations.
+* **VRoid_<Group>**, attached to VRoidModel: the split parts. They follow the model through master pose.
+* The capsule and mesh offset are fitted to the model's height.
+
+Montages, state machines, IK and root motion all run on the base Anim Blueprint as usual, for example by calling
+*Play Anim Montage* on the character. *Hide Base Mesh* can be unticked to show the base next to the model for
+comparison.
+
+To build the same setup by hand in any actor:
+
+1. Use a Skeletal Mesh Component with `SK_VRoid_Base` and your base Anim Blueprint as the driver.
+2. Add a child Skeletal Mesh Component with the imported `<Model>` and leave its Anim Class empty.
+3. Call **Setup VRoid Model On Base** (Model = the child, Base Component = the driver, Hide Base = true).
+4. For split parts, call **Attach VRoid Parts To Body**.
 
 To play a base animation on a model without a base component, for example in a level or a cutscene, call
 **Set VRoid Base Animation** on the model component. You can also set *Base Animation* on the *VRoid Retarget From
@@ -144,6 +162,7 @@ Every VRM collider (spheres, plus capsules in VRM 1.0) becomes a kinematic body 
 
 | Function | |
 |---|---|
+| `Refresh VRoid Setup` (on VRoid Character) | Re-applies the base / model / parts setup after you change meshes at runtime. |
 | `Setup VRoid Model On Base` | Attaches a model to a base component, keeps the base ticking while hidden, and optionally hides it. |
 | `Set VRoid Base Animation` | Plays a base-skeleton animation directly on a model. |
 | `Attach VRoid Parts To Body` | Makes split meshes follow the body through master pose. |
@@ -166,12 +185,12 @@ overrides to match the VRM material. A parent should therefore connect *Opacity*
 
 ## Settings (*Project Settings → Plugins → VRoid Importer*)
 
-* base folder, plus the base skeleton, base mesh and base material references;
+* base folder, plus the base skeleton, base mesh, **Base Anim Blueprint** and base material references;
 * a default parent override;
 * VRoid humanoid bone renaming;
 * morph targets;
 * physics asset creation;
-* post-process Anim Blueprint creation;
+* post-process Anim Blueprint and character Blueprint creation;
 * dialog on/off (automated imports never show it);
 * texture and material sub-folders.
 

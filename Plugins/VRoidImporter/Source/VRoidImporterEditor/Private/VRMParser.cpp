@@ -130,7 +130,7 @@ namespace VRMJson
 	static float SRGBToLinear(double C)
 	{
 		C = FMath::Clamp(C, 0.0, 1.0);
-		return (float)(C <= 0.04045 ? C / 12.92 : FMath::Pow((C + 0.055) / 1.055, 2.4));
+		return (float)(C <= 0.04045 ? C / 12.92 : FMath::Pow((float)((C + 0.055) / 1.055), 2.4f));
 	}
 }
 

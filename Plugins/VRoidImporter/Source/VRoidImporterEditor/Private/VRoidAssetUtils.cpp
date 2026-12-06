@@ -47,6 +47,14 @@
 #include "AnimGraphNode_Root.h"
 #include "AnimGraphNode_LinkedInputPose.h"
 
+#include "VRoidCharacter.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "Engine/SCS_Node.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+
 DEFINE_LOG_CATEGORY(LogVRoidImporter);
 
 namespace
@@ -844,6 +852,110 @@ UAnimBlueprint* VRoidAssetUtils::GetOrCreatePostProcessAnimBlueprint(const FStri
 	AnimBlueprint->MarkPackageDirty();
 	FAssetRegistryModule::AssetCreated(AnimBlueprint);
 	return AnimBlueprint;
+}
+
+UBlueprint* VRoidAssetUtils::GetOrCreateCharacterBlueprint(const FString& PackagePath, const FString& Name, USkeletalMesh* BaseMesh,
+	UClass* BaseAnimClass, USkeletalMesh* ModelMesh, const TArray<FCharacterPart>& Parts, const FBox& ModelBounds)
+{
+	const FString PackageName = PackagePath / Name;
+	UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *(PackageName + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	bool bCreated = false;
+	if (Blueprint)
+	{
+		if (!Blueprint->ParentClass || !Blueprint->ParentClass->IsChildOf(AVRoidCharacter::StaticClass()))
+		{
+			UE_LOG(LogVRoidImporter, Warning, TEXT("%s exists but is not a VRoid Character Blueprint; it is left untouched."), *Name);
+			return nullptr;
+		}
+	}
+	else
+	{
+		if (FindObject<UObject>(nullptr, *(PackageName + TEXT(".") + Name)) || FPackageName::DoesPackageExist(PackageName))
+		{
+			UE_LOG(LogVRoidImporter, Warning, TEXT("%s already exists as another asset type; no character Blueprint was created."), *Name);
+			return nullptr;
+		}
+		UPackage* Package = CreatePackage(*PackageName);
+		Blueprint = FKismetEditorUtilities::CreateBlueprint(AVRoidCharacter::StaticClass(), Package, FName(*Name), BPTYPE_Normal,
+			UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass(), NAME_None);
+		if (!Blueprint)
+		{
+			return nullptr;
+		}
+		bCreated = true;
+	}
+
+	// Split parts: one Skeletal Mesh Component per group, attached to the native VRoidModel component.
+	USimpleConstructionScript* SCS = Blueprint->SimpleConstructionScript;
+	const AVRoidCharacter* NativeDefaults = GetDefault<AVRoidCharacter>();
+	if (SCS && NativeDefaults->VRoidModel)
+	{
+		for (const FCharacterPart& Part : Parts)
+		{
+			if (!Part.Mesh)
+			{
+				continue;
+			}
+			const FName VariableName(*FString::Printf(TEXT("VRoid_%s"), *ObjectTools::SanitizeObjectName(Part.Group)));
+			USCS_Node* Node = SCS->FindSCSNode(VariableName);
+			if (!Node)
+			{
+				Node = SCS->CreateNode(USkeletalMeshComponent::StaticClass(), VariableName);
+				Node->SetParent(NativeDefaults->VRoidModel);
+				SCS->AddNode(Node);
+			}
+			if (USkeletalMeshComponent* Template = Cast<USkeletalMeshComponent>(Node->ComponentTemplate))
+			{
+				Template->Modify();
+				Template->SkeletalMesh = Part.Mesh;
+				Template->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			}
+		}
+	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	FKismetEditorUtilities::CompileBlueprint(Blueprint);
+
+	// Defaults of the inherited native components live on the generated class' default object.
+	AVRoidCharacter* Defaults = Blueprint->GeneratedClass ? Cast<AVRoidCharacter>(Blueprint->GeneratedClass->GetDefaultObject()) : nullptr;
+	if (!Defaults)
+	{
+		UE_LOG(LogVRoidImporter, Warning, TEXT("%s could not be compiled; set its meshes manually."), *Name);
+		return Blueprint;
+	}
+	Defaults->Modify();
+
+	const float Height = ModelBounds.IsValid ? FMath::Max(ModelBounds.Max.Z, 60.f) : 160.f;
+	const float HalfHeight = Height * 0.5f;
+	const float Radius = FMath::Clamp(HalfHeight * 0.32f, 15.f, 60.f);
+	if (UCapsuleComponent* Capsule = Defaults->GetCapsuleComponent())
+	{
+		Capsule->Modify();
+		Capsule->InitCapsuleSize(Radius, HalfHeight);
+	}
+	if (USkeletalMeshComponent* Base = Defaults->GetMesh())
+	{
+		Base->Modify();
+		Base->SkeletalMesh = BaseMesh;
+		if (BaseAnimClass)
+		{
+			Base->AnimClass = BaseAnimClass;
+		}
+		Base->SetRelativeLocation_Direct(FVector(0.f, 0.f, -HalfHeight));
+		Base->SetRelativeRotation_Direct(FRotator(0.f, -90.f, 0.f));
+	}
+	if (Defaults->VRoidModel)
+	{
+		Defaults->VRoidModel->Modify();
+		Defaults->VRoidModel->SkeletalMesh = ModelMesh;
+	}
+
+	Blueprint->MarkPackageDirty();
+	if (bCreated)
+	{
+		FAssetRegistryModule::AssetCreated(Blueprint);
+	}
+	return Blueprint;
 }
 
 void VRoidAssetUtils::SaveAssets(const TArray<UObject*>& Assets)

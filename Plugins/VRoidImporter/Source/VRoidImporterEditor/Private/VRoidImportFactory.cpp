@@ -22,6 +22,8 @@
 #include "Engine/Texture2D.h"
 #include "Animation/Skeleton.h"
 #include "Animation/AnimBlueprint.h"
+#include "Animation/AnimInstance.h"
+#include "Engine/Blueprint.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 
@@ -186,7 +188,7 @@ UObject* UVRoidImportFactory::ImportVRM(UObject* InParent, FName InName, EObject
 	// =====================================================================================
 	// Phase 2: create the assets
 	// =====================================================================================
-	FScopedSlowTask Progress(5.f, FText::Format(LOCTEXT("Importing", "Importing VRoid model {0}..."), FText::FromString(ModelName)));
+	FScopedSlowTask Progress(6.f, FText::Format(LOCTEXT("Importing", "Importing VRoid model {0}..."), FText::FromString(ModelName)));
 	Progress.MakeDialog();
 
 	// Textures are created lazily, only for images actually used by a material.
@@ -281,6 +283,39 @@ UObject* UVRoidImportFactory::ImportVRM(UObject* InParent, FName InName, EObject
 	if (const UVRoidModelData* BaseData = BaseMesh ? Cast<UVRoidModelData>(BaseMesh->GetAssetUserDataOfClass(UVRoidModelData::StaticClass())) : nullptr)
 	{
 		BaseHumanoidBones = BaseData->HumanoidBones;
+
+		// VRM 0.x and 1.0 name the thumb joints differently (0.x Proximal/Intermediate = 1.0 Metacarpal/Proximal).
+		// Express the base's map in this model's naming so the thumbs are matched too.
+		if (BaseData->VRMSpecVersion != Build.Model.SpecVersion)
+		{
+			const bool bBaseIsVrm0 = BaseData->VRMSpecVersion == 0;
+			TMap<FName, FName> Translated;
+			for (const TPair<FName, FName>& Pair : BaseHumanoidBones)
+			{
+				FString Key = Pair.Key.ToString();
+				for (const TCHAR* Side : { TEXT("left"), TEXT("right") })
+				{
+					const FString Prefix = FString(Side) + TEXT("Thumb");
+					if (!Key.StartsWith(Prefix, ESearchCase::CaseSensitive))
+					{
+						continue;
+					}
+					const FString Joint = Key.Mid(Prefix.Len());
+					if (bBaseIsVrm0)
+					{
+						if (Joint == TEXT("Proximal")) Key = Prefix + TEXT("Metacarpal");
+						else if (Joint == TEXT("Intermediate")) Key = Prefix + TEXT("Proximal");
+					}
+					else
+					{
+						if (Joint == TEXT("Metacarpal")) Key = Prefix + TEXT("Proximal");
+						else if (Joint == TEXT("Proximal")) Key = Prefix + TEXT("Intermediate");
+					}
+				}
+				Translated.Add(FName(*Key), Pair.Value);
+			}
+			BaseHumanoidBones = MoveTemp(Translated);
+		}
 	}
 	else
 	{
@@ -366,7 +401,7 @@ UObject* UVRoidImportFactory::ImportVRM(UObject* InParent, FName InName, EObject
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (PostProcessBlueprint && PostProcessBlueprint->GeneratedClass)
 		{
-			Piece.Mesh->PostProcessAnimBlueprint = PostProcessBlueprint->GeneratedClass;
+			Piece.Mesh->PostProcessAnimBlueprint = PostProcessBlueprint->GeneratedClass.Get();
 		}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -402,16 +437,52 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
-	Progress.EnterProgressFrame(1.f);
+	// Ready-to-play character: hidden animated base + this model + its split parts
+	Progress.EnterProgressFrame(1.f, LOCTEXT("Character", "Creating the character Blueprint"));
+	UBlueprint* CharacterBlueprint = nullptr;
+	if (Settings->bCreateCharacterBlueprint && BaseMesh)
+	{
+		USkeletalMesh* MainMesh = nullptr;
+		TArray<VRoidAssetUtils::FCharacterPart> Parts;
+		for (const FPiece& Piece : Pieces)
+		{
+			if (Piece.Group.IsEmpty())
+			{
+				MainMesh = Piece.Mesh;
+			}
+			else
+			{
+				VRoidAssetUtils::FCharacterPart Part;
+				Part.Group = Piece.Group;
+				Part.Mesh = Piece.Mesh;
+				Parts.Add(Part);
+			}
+		}
+		if (!MainMesh)
+		{
+			// Everything was split into groups: the first group becomes the model, the others its parts.
+			MainMesh = Parts[0].Mesh;
+			Parts.RemoveAt(0);
+		}
+		CharacterBlueprint = VRoidAssetUtils::GetOrCreateCharacterBlueprint(TargetFolder, FString::Printf(TEXT("BP_%s"), *ModelName),
+			BaseMesh, Settings->BaseAnimClass.LoadSynchronous(), MainMesh, Parts, Build.Bounds);
+		if (CharacterBlueprint && Settings->BaseAnimClass.IsNull())
+		{
+			Warn->Logf(ELogVerbosity::Warning, TEXT("%s: no Base Anim Blueprint is set in Project Settings > VRoid Importer, so BP_%s stands in the rest pose. Set one there (or in BP_%s > Mesh > Anim Class)."),
+				*ModelName, *ModelName, *ModelName);
+		}
+	}
+
 	int32 Chains = 0;
 	if (const UVRoidModelData* Data = Cast<UVRoidModelData>(Pieces[0].Mesh->GetAssetUserDataOfClass(UVRoidModelData::StaticClass())))
 	{
 		Chains = Data->Chains.Num();
 	}
 	FNotificationInfo Info(FText::FromString(FString::Printf(
-		TEXT("Imported VRoid model %s: %s, %d material instances, %d textures, %d spring chains%s.%s"),
+		TEXT("Imported VRoid model %s: %s, %d material instances, %d textures, %d spring chains%s%s.%s"),
 		*ModelName, *FString::Join(BuiltNames, TEXT(", ")), SlotMaterials.Num(), Textures.Num(), Chains,
 		PhysicsAsset ? TEXT(", physics asset") : TEXT(""),
+		CharacterBlueprint ? *FString::Printf(TEXT(", character BP_%s (drag it into the level)"), *ModelName) : TEXT(""),
 		Session->bEstablishesBase ? TEXT("\nThe VRoid base (SKEL_VRoid_Base, SK_VRoid_Base, base materials) was established.") : TEXT(""))));
 	Info.ExpireDuration = 6.f;
 	Info.bUseLargeFont = false;
